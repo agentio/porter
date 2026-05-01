@@ -102,7 +102,7 @@ func (client *client) addHeaders(headers []string) *client {
 
 func (client *client) performRequest(ctx context.Context, method string) ([]byte, error) {
 	url := client.Host + method
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
