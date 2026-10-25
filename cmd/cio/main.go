@@ -1,9 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"strings"
 
@@ -20,7 +20,7 @@ func main() {
 func cmd() *cobra.Command {
 	var method string
 	var headers []string
-
+	var dryrun bool
 	cmd := &cobra.Command{
 		Use:   "cio INTERFACE PATH",
 		Short: "Sends HTTP requests through an IO using IO's Porter discovery service",
@@ -36,19 +36,14 @@ func cmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if dryrun {
+				fmt.Fprintf(cmd.OutOrStdout(), "%s", JSONValue(service))
+				return nil
+			}
 			// perform the call
-			url := fmt.Sprintf("http://%s:%d%s", service.Address, service.Port, path)
-			req, err := http.NewRequest(method, url, nil)
-			if err != nil {
-				return err
-			}
-			for _, header := range headers {
-				parts := strings.Split(header, ":")
-				if len(parts) == 2 {
-					req.Header.Add(strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]))
-				}
-			}
-			response, err := http.DefaultClient.Do(req)
+			client := porter.NewClient(service, porter.ClientOptions{})
+			client.AddHeaders(headers)
+			response, err := client.PerformRequest(cmd.Context(), path)
 			if err != nil {
 				return err
 			}
@@ -62,5 +57,14 @@ func cmd() *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&method, "method", "X", "GET", "request method")
 	cmd.Flags().StringArrayVarP(&headers, "header", "H", []string{}, "request headers")
+	cmd.Flags().BoolVarP(&dryrun, "dryrun", "d", false, "dry run")
 	return cmd
+}
+
+func JSONValue(v any) string {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err.Error()
+	}
+	return string(b)
 }

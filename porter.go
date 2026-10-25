@@ -19,10 +19,17 @@ type Service struct {
 }
 
 func ResolveService(ctx context.Context, name string) (*Service, error) {
-	client := newClient(clientOptions{Address: "unix:@io-porter"})
-	b, err := client.performRequest(ctx, "/backends/"+name)
+	client := newClient(ClientOptions{Address: "unix:@io-porter"})
+	resp, err := client.PerformRequest(ctx, "/backends/"+name)
 	if err != nil {
 		return nil, err
+	}
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%d %s", resp.StatusCode, string(b))
 	}
 	var response Service
 	if err = json.Unmarshal(b, &response); err != nil {
@@ -31,25 +38,47 @@ func ResolveService(ctx context.Context, name string) (*Service, error) {
 	return &response, nil
 }
 
-type client struct {
+type Client struct {
 	Host       string
 	Header     http.Header
 	HttpClient *http.Client
 }
 
-type clientOptions struct {
+type ClientOptions struct {
 	Address  string
 	Insecure bool
 	Headers  []string
 }
 
+func ClientForService(ctx context.Context, serviceName string) (*Client, error) {
+	service, err := ResolveService(ctx, serviceName)
+	if err != nil {
+		return nil, err
+	}
+	return NewClient(service, ClientOptions{}), nil
+}
+
+func NewClient(service *Service, options ClientOptions) *Client {
+	var address string
+	if service.Socket != "" {
+		address = "unix:" + service.Socket
+	} else {
+		address = fmt.Sprintf("%s:%d", service.Address, service.Port)
+	}
+	return newClient(ClientOptions{
+		Address:  address,
+		Insecure: options.Insecure,
+		Headers:  options.Headers,
+	})
+}
+
 // NewClient creates a client representation from an address.
 // Addresses must be in the format "HOSTNAME:PORT" or "unix:@SOCKET".
 // Connections to port 443 use TLS. All others are cleartext (h2c).
-func newClient(options clientOptions) *client {
+func newClient(options ClientOptions) *Client {
 	// Expect TLS on port 443 and use the default HTTP client.
 	if strings.HasSuffix(options.Address, ":443") {
-		return (&client{
+		return (&Client{
 			Host:   "https://" + options.Address,
 			Header: defaultHeader(),
 			HttpClient: &http.Client{
@@ -57,12 +86,12 @@ func newClient(options clientOptions) *client {
 					TLSClientConfig: &tls.Config{},
 				},
 			},
-		}).addHeaders(options.Headers)
+		}).AddHeaders(options.Headers)
 	}
 	// If required, create a client that can call unix sockets.
 	if strings.HasPrefix(options.Address, "unix:") {
 		address := strings.TrimPrefix(options.Address, "unix:")
-		return (&client{
+		return (&Client{
 			Host:   "http://socket", // The name "socket" is arbitrary.
 			Header: defaultHeader(),
 			HttpClient: &http.Client{
@@ -72,16 +101,16 @@ func newClient(options clientOptions) *client {
 					},
 				},
 			},
-		}).addHeaders(options.Headers)
+		}).AddHeaders(options.Headers)
 	}
-	return (&client{
+	return (&Client{
 		Host:       "http://" + options.Address,
 		Header:     defaultHeader(),
 		HttpClient: &http.Client{},
-	}).addHeaders(options.Headers)
+	}).AddHeaders(options.Headers)
 }
 
-func (c *client) Close() {
+func (c *Client) Close() {
 	c.HttpClient.Transport.(*http.Transport).CloseIdleConnections()
 }
 
@@ -91,7 +120,7 @@ func defaultHeader() http.Header {
 	return header
 }
 
-func (client *client) addHeaders(headers []string) *client {
+func (client *Client) AddHeaders(headers []string) *Client {
 	for _, h := range headers {
 		parts := strings.Split(h, ":")
 		if len(parts) == 2 {
@@ -101,24 +130,12 @@ func (client *client) addHeaders(headers []string) *client {
 	return client
 }
 
-func (client *client) performRequest(ctx context.Context, method string) ([]byte, error) {
+func (client *Client) PerformRequest(ctx context.Context, method string) (*http.Response, error) {
 	url := client.Host + method
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header = client.Header.Clone()
-	resp, err := client.HttpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	b, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%d %s", resp.StatusCode, string(b))
-	}
-	return b, err
+	return client.HttpClient.Do(req)
 }
