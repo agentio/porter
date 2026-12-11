@@ -44,7 +44,12 @@ func ResolveService(name string) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	client := newClient(clientOptions{Address: "unix:@io-porter"})
+	var client *http.Client
+	if strings.HasPrefix(porter, "unix:") {
+		client = newClient(clientOptions{Address: porter})
+	} else {
+		client = newClient(clientOptions{Address: strings.TrimPrefix(porter, "http://")})
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
