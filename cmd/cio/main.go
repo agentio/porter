@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/agentio/porter"
+	"github.com/agentio/slink/pkg/pretty"
 	"github.com/spf13/cobra"
 )
 
@@ -57,11 +58,13 @@ func cmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			b, err := io.ReadAll(response.Body)
-			if err != nil {
-				return err
+			if response.StatusCode == 200 {
+				if _, err = io.Copy(cmd.OutOrStdout(), response.Body); err != nil {
+					return err
+				}
+			} else {
+				fmt.Fprintf(cmd.OutOrStdout(), "%s\n", pretty.JSONValue(response))
 			}
-			cmd.OutOrStdout().Write(b)
 			return nil
 		},
 	}
