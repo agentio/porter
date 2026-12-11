@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 )
@@ -18,9 +19,28 @@ type Service struct {
 	Port    uint32 `json:"port,omitempty"`
 }
 
+var porter string
+
+func init() {
+	porter = os.Getenv("IO_PORTER")
+	if porter == "" {
+		porter = "unix:@io-porter"
+	}
+}
+
+func SetPorter(p string) {
+	porter = p
+}
+
 // Call the Porter API to get the calling address for a service
 func ResolveService(name string) (*Service, error) {
-	req, err := http.NewRequest("GET", "http://porter/backends/"+name, nil)
+	var path string
+	if strings.HasPrefix(porter, "unix:") {
+		path = "http://porter/backends/" + name
+	} else {
+		path = porter + "/backends/" + name
+	}
+	req, err := http.NewRequest("GET", path, nil)
 	if err != nil {
 		return nil, err
 	}
